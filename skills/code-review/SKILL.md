@@ -69,7 +69,7 @@ The `codebase-memory` call graph and `serena` LSP are mandatory verification lay
    ```bash
    "$CBM" cli --quiet index_repository "{\"repo_path\":\"$ROOT\"}"
    ```
-   Prune stale snapshot projects from `$CBM cli --quiet list_projects` whose `root_path` directory no longer exists on disk via `delete_project`.
+   Prune only stale temporary `code-review` snapshot projects from `$CBM cli --quiet list_projects` (those whose `root_path` is inside a `code-review/` snapshot directory and no longer exists on disk) via `delete_project`. Never delete unrelated repository projects.
 7. **Warm Serena LSP on `ROOT`:** Run one initial `batch` call (see Step 3) with `get_symbols_overview` on a modified source file. `serena_cli.py` enforces a machine-wide concurrency limit (`--slots 2` by default) so concurrent calls queue safely without RAM spikes.
 8. **Graceful degradation:** If a tool genuinely fails to launch or has no language server for the target language, record the exact error in the report and proceed. Never skip graph or LSP simply because a PR is large or not checked out.
 
@@ -96,12 +96,17 @@ Maintain an explicit coverage checklist for every file in `reviewable_files` (`p
 - **Graph and LSP verification are required:** Back every claim about callers, trait/interface implementations, reachability from untrusted input, or caller-visible behavior changes with a concrete `codebase-memory` or `serena` query on `ROOT`, and cite that query in the finding. Treat `grep`/`rg` as supplementary only (macros, string literals, configs, generated files).
 
 1. Read the clean diff with `git --no-pager diff --no-ext-diff --no-textconv --no-color` (or `git --no-pager show` for a single commit; read untracked files in full). If `excluded_files` contains a deleted file with a public contract, inspect its prior revision for breaking-change context.
-2. **Batch LSP queries through `serena_cli.py`:** Group queries per file or subsystem into one `batch` invocation because each invocation starts and cleanly tears down the LSP. When `ROOT` is a Rust snapshot, prefix with `CARGO_TARGET_DIR="$CR/target"` to reuse a warm build cache (do not set `CARGO_TARGET_DIR` when reviewing the live working tree).
+2. **Batch LSP queries through `serena_cli.py`:** Group queries per file or subsystem into one `batch` invocation because each invocation starts and cleanly tears down the LSP. Run `get_symbols_overview` first to get exact language-specific `name_path` values — formats vary by LSP (for example `impl Type/method` in `rust-analyzer`, bare `MethodName` in `gopls`, and `Class/method` in Python or TypeScript) — then pass those exact `name_path` strings into `find_symbol` and `find_referencing_symbols`. When `ROOT` is a Rust snapshot, prefix with `CARGO_TARGET_DIR="$CR/target"` to reuse a warm build cache (do not set `CARGO_TARGET_DIR` when reviewing the live working tree).
    ```bash
+   # Pass 1: discover exact LSP-native name_path strings
    CARGO_TARGET_DIR="$CR/target" "$SERENA" --project "$ROOT" batch '[
-     {"tool":"get_symbols_overview","args":{"relative_path":"path/to/file"}},
-     {"tool":"find_symbol","args":{"name_path_pattern":"Type/method","relative_path":"path/to/file","include_body":true}},
-     {"tool":"find_referencing_symbols","args":{"name_path":"Type/method","relative_path":"path/to/file"}}
+     {"tool":"get_symbols_overview","args":{"relative_path":"path/to/file"}}
+   ]'
+
+   # Pass 2: query symbol bodies and references using exact name_path values from Pass 1
+   CARGO_TARGET_DIR="$CR/target" "$SERENA" --project "$ROOT" batch '[
+     {"tool":"find_symbol","args":{"name_path_pattern":"<exact name_path>","relative_path":"path/to/file","include_body":true}},
+     {"tool":"find_referencing_symbols","args":{"name_path":"<exact name_path>","relative_path":"path/to/file"}}
    ]'
    ```
 3. **Call-graph queries through `codebase-memory-mcp cli`:** Queries against the indexed `ROOT` project are near-instant. If a symbol name is ambiguous, re-query using the exact `qualified_name` returned.
