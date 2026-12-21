@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Test & Hygiene (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compile Python sources
+        run: python3 -m py_compile skills/code-review/scripts/serena_cli.py scripts/check-skill-hygiene.py tests/test_serena_cli.py
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Run skill hygiene checks
+        run: python3 scripts/check-skill-hygiene.py
+
+      - name: Validate shell script syntax
+        run: |
+          sh -n scripts/check-git-conventions.sh
+          sh -n scripts/install.sh
+          sh -n .githooks/commit-msg
+          sh -n .githooks/pre-push
+
+  conventions:
+    name: Git & PR Conventions
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: ./scripts/check-git-conventions.sh title "$PR_TITLE"
+
+      - name: Validate branch name
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: ./scripts/check-git-conventions.sh branch "$HEAD_REF"
+
+      - name: Validate commit messages
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: ./scripts/check-git-conventions.sh range "${BASE_SHA}..${HEAD_SHA}"
