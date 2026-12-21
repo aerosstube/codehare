@@ -95,15 +95,16 @@ Maintain a single updating top-level issue comment per PR. Create it via `POST /
 </details>
 
 <details>
-<summary><strong>Pre-merge checks: ✅ 3 · ⚠️ 1</strong></summary>
+<summary><strong>Pre-merge checks: ✅ 3 · ❌ 1 · ⚠️ 1</strong></summary>
 <dl>
 <dd>
 <br>
 
-<strong>⚠️ Failed / Warning checks: 1</strong>
+<strong>❌ Failed / ⚠️ Warning checks: 2</strong>
 
 | Check | Details |
 | :--- | :--- |
+| ❌ `REVIEW.md` Invariants | Violated invariant summary.<br><br>**Resolution:** Concrete code change required before merge. |
 | ⚠️ Description & Verification | Short summary of what is missing.<br><br>**Resolution:** Concrete action required to satisfy the check. |
 
 <details>
@@ -443,9 +444,13 @@ Do **not** call `resolveReviewThread` in Case C.
 # 1. Submit the review with inline comments (review.json: commit_id, event="COMMENT", body, comments[])
 REVIEW_ID=$(gh api repos/<owner>/<repo>/pulls/<N>/reviews --input review.json --jq '.id')
 
-# 2. Fetch created inline comment URLs
+# 2. Fetch created inline comment URLs (`reviews/<id>/comments` returns null for line/start_line; use it for id/path/html_url)
 gh api --paginate "repos/<owner>/<repo>/pulls/<N>/reviews/${REVIEW_ID}/comments" \
-  --jq '.[] | {id, path, start_line, line, html_url}'
+  --jq '.[] | {id, path, html_url}'
+
+# Optional: verify actual start_line/line anchors via the pull-level comments endpoint
+gh api --paginate "repos/<owner>/<repo>/pulls/<N>/comments" \
+  --jq "[.[] | select(.pull_request_review_id == ${REVIEW_ID}) | {id, path, start_line, line, html_url}]"
 
 # 3. Update the review body with real clickable #discussion_r<id> links
 gh api -X PUT "repos/<owner>/<repo>/pulls/<N>/reviews/${REVIEW_ID}" --input review_body_linked.json
