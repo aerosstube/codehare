@@ -18,7 +18,7 @@ Run the full pipeline autonomously without unnecessary questions once the review
 - **On-demand tools:** Nothing in this stack needs to run as a permanent background MCP server. Invoke tools from the shell on demand. Resolve `<skill-dir>` to the directory containing this `SKILL.md` file:
 
 ```bash
-OCR="${OCR_BIN:-$(command -v ocr || ls -1d "$HOME"/.nvm/versions/node/*/bin/ocr 2>/dev/null | tail -n 1 || true)}"
+OCR="${OCR_BIN:-$(command -v ocr || { [ -x "$HOME/.local/bin/ocr" ] && echo "$HOME/.local/bin/ocr"; } || ls -1d "$HOME"/.nvm/versions/node/*/bin/ocr 2>/dev/null | tail -n 1 || true)}"
 CBM="${CBM_BIN:-$(command -v codebase-memory-mcp || { [ -x "$HOME/.local/bin/codebase-memory-mcp" ] && echo "$HOME/.local/bin/codebase-memory-mcp"; } || true)}"
 SERENA="${SERENA_CLI:-<skill-dir>/scripts/serena_cli.py}"
 ```
