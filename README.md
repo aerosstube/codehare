@@ -1,40 +1,24 @@
-# CodeHare
+<h1 align="center">CodeHare</h1>
 
-Local, model-agnostic AI code review skill that brings **call-graph analysis**, **on-demand LSP symbol verification**, **hybrid multi-agent review**, an **independent falsification critic**, and **structured GitHub PR publishing** to your existing coding-agent subscription. Works across Claude Code, Codex CLI, Gemini CLI, Cursor, OpenCode, and any Agent Skills-compatible harness with zero paid SaaS bots and zero idle background MCP servers.
+<p align="center">
+  Local, model-agnostic code review skill for Claude Code, Codex, Gemini CLI, Cursor, and OpenCode.
+</p>
 
-## Architecture
+<p align="center">
+  <a href="#install"><strong>Install</strong></a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#github-pr-reviews">GitHub PRs</a> ·
+  <a href="LICENSE">MIT License</a>
+</p>
 
-Most DIY review prompts only feed `git diff` to a single LLM pass. CodeHare wires five verification layers together so findings are grounded in real callers, real types, and adversarial self-checking.
+CodeHare runs a multi-stage code review pipeline locally on your existing coding-agent subscription. Instead of feeding a raw `git diff` to a single prompt, it pairs deterministic language rules, a local AST call graph, an on-demand LSP bridge, and an independent falsification critic, with zero paid SaaS bots and zero idle background MCP servers.
 
-```mermaid
-flowchart LR
-    T["Target\nPR, MR, branch, or diff"] --> S0["Step 0-1\nRead-only git archive snapshot\nZero checkout, clean working tree"]
-    S0 --> OCR["Step 2\nocr delegate preview + rule\n71 built-in language rules + repo REVIEW.md"]
-    OCR --> CTX["Step 3\nContext & Review\ncodebase-memory call graph +\nserena_cli.py slot-limited LSP"]
-    CTX --> CRIT["Step 4\nIndependent Falsification Critic\nAsymmetric boundary, confidence >= 80"]
-    CRIT --> PUB["Step 5\nNative GitHub PR Review\nor Structured Chat Report"]
-```
+It ships with `disable-model-invocation: true`, so it runs only when you explicitly invoke `/code-review`, and inherits whatever model and reasoning effort your agent is configured to use.
 
-### Key Properties
+## Install
 
-- **Model- and harness-agnostic:** Never hardcodes a vendor or LLM model name. Inherits whatever model and reasoning effort your harness or personal agent rules configure.
-- **Explicit-only activation:** Ships with `disable-model-invocation: true`, so it runs only when you invoke `/code-review` and never hijacks normal coding sessions.
-- **100% local and offline after install:** Once installed with `./scripts/install.sh --with-deps`, `ocr`, `codebase-memory-mcp`, and `serena` all run from local binaries with zero runtime calls to GitHub or PyPI. Only `gh` or `glab` touches the network when fetching or publishing PR/MR data.
-- **Zero permanent MCP overhead:** `codebase-memory-mcp cli` runs per query and `serena_cli.py` spins up Serena's LSP only for the duration of a `batch` call. It enforces a machine-wide concurrency cap of `--slots 2` by default to prevent 20+ GB RAM spikes from parallel language servers, drains `stderr` to a temporary file to prevent 64 KB pipe deadlocks, and terminates its entire process group on exit.
-- **Zero working-tree mutation:** Unchecked-out GitHub PRs, GitLab MRs, and branches are unpacked into a temporary snapshot via `git archive` so your uncommitted edits stay untouched. Local helper files `.serena/`, `.opencodereview/`, and `.cbmignore` are hidden in `.git/info/exclude` without touching `.gitignore`.
-- **Hybrid execution:** Small, focused diffs up to ~15 files or within a single subsystem run in one pass without a subagent swarm. Large multi-subsystem PRs fan out across parallel area reviewers in one wave.
-- **Falsification-first critic:** For 3+ candidates or 5+ files, an independent read-only critic receives only the raw diff, candidate findings, and graph/LSP tools without the reviewer's reasoning trace, silently dropping anything below 80 confidence or already enforced by linters.
-- **Native GitHub PR UI & interactive thread loop:** Publishes cleanly under your own GitHub account via `gh api` with zero third-party SaaS branding, external SVG assets, or AI footers.
-  - Single updating `Code Review Summary` patched in place on re-review, with nested `<details>` and `<dl><dd>` drawers for `Architecture & Security risk`, `Walkthrough`, `Pre-merge checks`, and `Findings`.
-  - `## Review comments` PR Review body with collapsible severity groups, clickable `#discussion_r<id>` links, `Prompt to fix all issues`, and compact `<h6>` `Review info`.
-  - Multi-line anchored inline comments using `start_line`/`start_side` and `line`/`side` inside one hunk, never a single-line anchor on a block header, paired with one-click ```` ```suggestion ```` blocks or collapsed `Proposed fix` and `Prompt to fix issue`.
-  - Re-review thread resolution that fetches open review threads and developer replies via GraphQL, verifies each against the fresh `HEAD` with an `Analysis chain`, replies with auto-linked `✅ Addressed in commit <sha7>` or withdraws disproved findings, resolves confirmed threads via `resolveReviewThread`, and leaves incomplete fixes open.
-
-## Installation
-
-### One-command setup with all local tools
-
-Clone CodeHare and install both the skill and all three offline CLI engines in one step.
+Clone the repository and install both the skill and all three offline CLI engines in one command:
 
 ```sh
 git clone https://github.com/aerosstube/codehare.git
@@ -42,87 +26,105 @@ cd codehare
 ./scripts/install.sh --agent claude --with-deps
 ```
 
-`--with-deps` verifies SHA-256 checksums and installs only what is missing into `~/.local/bin`: standalone `ocr` with 71 built-in language and config rule sets, standalone `codebase-memory-mcp`, and a local `serena` tool via `uv tool install`. Check your environment at any time with `./scripts/install.sh --check`.
+`--with-deps` verifies SHA-256 checksums and installs only missing binaries into `~/.local/bin`: standalone `ocr`, standalone `codebase-memory-mcp`, and local `serena` via `uv tool install`. After setup, every analysis engine runs completely offline with zero runtime requests to GitHub or PyPI.
 
-Supported `--agent` targets are `claude`, `cursor`, `codex`, `gemini`, `opencode`, and `all`, or pass `--dest /custom/path`. By default `install.sh` creates a symlink so `git pull` keeps your skill up to date; pass `--copy` to copy files instead.
+Supported `--agent` targets are `claude`, `cursor`, `codex`, `gemini`, `opencode`, and `all`, or pass `--dest /custom/path`. Verify your setup anytime with `./scripts/install.sh --check`.
 
-### Skill only via `skills` CLI
+To install only the skill without bootstrapping dependencies:
 
 ```sh
 npx skills add aerosstube/codehare
 ```
 
-If you install only the skill, make sure the local tools below are installed once on your machine.
-
-## Local CLI Dependencies
-
-| Tool | Role | Manual Install |
-| :--- | :--- | :--- |
-| [OpenCodeReview / `ocr`](https://github.com/alibaba/open-code-review) | Standalone Go binary providing deterministic diff filtering and 71 built-in language & config rule sets in offline `delegate` mode | `./scripts/install.sh --deps-only` or `npm i -g @alibaba-group/open-code-review` |
-| [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) | Local AST & call-graph indexer across 60+ languages via the `cli` subcommand | `./scripts/install.sh --deps-only` or download release into `~/.local/bin` |
-| [Serena](https://github.com/oraios/serena) via [uv](https://docs.astral.sh/uv/) | Local LSP bridge queried on demand by `serena_cli.py` | `uv tool install --from git+https://github.com/oraios/serena serena-agent` |
-| [GitHub CLI / `gh`](https://cli.github.com/) & [GitLab CLI / `glab`](https://gitlab.com/gitlab-org/cli) | PR/MR metadata, inline reviews, and GraphQL thread resolution | `brew install gh` or `brew install glab` |
-
-Installing `serena` once with `uv tool install` puts the `serena` binary into `~/.local/bin/serena` so `serena_cli.py` runs completely offline without invoking `uvx` against GitHub on every call. Python 3.10+ is required for `serena_cli.py`, using only the standard library with zero pip dependencies.
-
 ## Usage
 
-Invoke the skill explicitly inside any repository.
-
 ```text
-/code-review                  # Auto-detect: dirty tree, feature branch vs main, or HEAD commit
+/code-review                  # Auto-detect dirty tree, feature branch, or HEAD commit
 /code-review #42              # Review GitHub PR #42 and publish structured review + inline comments
-/code-review #42              # Re-run after new commits or thread replies to verify & resolve threads
-/code-review MR !17           # Review GitLab MR !17 and output structured report in chat
+/code-review #42              # Re-run after new commits or thread replies to verify and resolve threads
+/code-review MR !17           # Review GitLab MR !17 and print structured report in chat
 /code-review main..feature    # Review an explicit branch range
 /code-review and fix          # Review, fix Blocker/Major findings, run checks, and re-verify
 ```
 
-### Layering Repo and Personal Rules
+Add a `REVIEW.md` at your project root for domain checklists and invariants. CodeHare reads `REVIEW.md` with top priority, while your global agent rules handle personal model or effort preferences.
 
-CodeHare intentionally stays generic and model-agnostic.
+## How it works
 
-- **Repository rules:** Add a `REVIEW.md` or `AGENTS.md` at the root of your project to define domain checklists, invariants, and verification commands. CodeHare automatically reads `REVIEW.md` with top priority.
-- **Personal model and workflow preferences:** Put preferred reviewer or critic models, effort levels, or private host conventions in your global agent rules such as `~/.claude/CLAUDE.md` or `~/.gemini/AGENTS.md`. They layer cleanly on top without polluting the shared skill.
+```mermaid
+flowchart TD
+    A["Target: PR, MR, branch, or diff"] --> B["Read-only git archive snapshot"]
+    B --> C["ocr: file filter + 71 rules"]
+    B --> D["codebase-memory: AST call graph"]
+    B --> E["serena_cli.py: slot-limited LSP"]
+    C --> F["Hybrid review: single pass or parallel wave"]
+    D --> F
+    E --> F
+    F --> G["Independent critic: falsification, score >= 80"]
+    G --> H["GitHub PR review or chat report"]
+```
 
-## Configuration
+- **Clean working tree.** Unchecked-out PRs, MRs, and branches unpack via `git archive` into a temporary snapshot, leaving your branch and uncommitted edits untouched.
+- **Zero idle RAM.** `codebase-memory-mcp cli` answers per query and `serena_cli.py` launches LSPs only for the duration of a `batch` call, capped at `--slots 2` machine-wide with full process-group teardown on exit.
+- **Hybrid execution.** Diffs up to ~15 files or inside one subsystem run in a single pass. Large multi-subsystem PRs fan out across parallel area reviewers in one wave.
+- **Falsification-first critic.** On 5+ files or 3+ findings, a clean read-only critic sees only the raw diff, candidate list, and graph/LSP tools without the reviewer's reasoning trace, dropping anything below 80 confidence or already enforced by linters.
 
-Environment variables for `serena_cli.py`, `install.sh`, and `SKILL.md`:
+## GitHub PR reviews
 
-| Environment Variable | Default | Purpose |
+Reviews publish directly under your own GitHub account via `gh api` using pure native Markdown and HTML with zero third-party banners, external SVGs, or AI footers.
+
+- **Single updating summary.** One `Code Review Summary` comment patched in place on re-review, keeping `Architecture & Security risk`, `Walkthrough`, `Pre-merge checks`, and `Findings` neatly tucked inside collapsible drawers.
+- **Structured review & multi-line anchors.** Severity-grouped `## Review comments` with clickable `#discussion_r<id>` links, `Prompt to fix all issues`, compact `Review info`, multi-line `start_line`..`line` anchors, and one-click `suggestion` blocks.
+- **Interactive thread resolution.** Re-running `/code-review #N` fetches open threads and developer replies via GraphQL, verifies each against the latest `HEAD` with an `Analysis chain`, marks fixed threads `Resolved` with auto-linked `✅ Addressed in commit <sha7>`, withdraws disproved findings, and keeps incomplete fixes open.
+
+## Reference
+
+<details>
+<summary>Local CLI dependencies</summary>
+
+| Tool | Role | Manual install |
 | :--- | :--- | :--- |
-| `SERENA_SLOTS` | `2` | Machine-wide maximum number of concurrent Serena LSP processes |
-| `SERENA_SLOT_DIR` | `<tmpdir>/code-review/serena-slots` | Directory holding `flock` slot lock files |
-| `SERENA_BIN` | auto-discovered | Direct path to a pre-installed `serena` binary, skipping `uvx` |
-| `SERENA_UVX_BIN` | auto-discovered | Fallback path to `uvx` binary when `serena` is not installed locally |
-| `SERENA_PACKAGE` | `git+https://github.com/oraios/serena` | Package spec used by `install.sh` and `uvx` fallback |
-| `CODEHARE_BIN_DIR` | `~/.local/bin` | Target directory for standalone binaries installed by `install.sh --with-deps` |
-| `OCR_BIN` / `CBM_BIN` / `SERENA_CLI` | auto-discovered | Optional path overrides used by `SKILL.md` |
+| [OpenCodeReview / `ocr`](https://github.com/alibaba/open-code-review) | Standalone Go binary with deterministic diff filtering and 71 built-in language rules | `./scripts/install.sh --deps-only` or `npm i -g @alibaba-group/open-code-review` |
+| [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) | Fast local AST & call-graph indexer across 60+ languages | `./scripts/install.sh --deps-only` |
+| [Serena](https://github.com/oraios/serena) via [uv](https://docs.astral.sh/uv/) | On-demand LSP bridge driven by `serena_cli.py` | `uv tool install --from git+https://github.com/oraios/serena serena-agent` |
+| [GitHub CLI / `gh`](https://cli.github.com/) & [GitLab CLI / `glab`](https://gitlab.com/gitlab-org/cli) | PR/MR metadata, inline reviews, and GraphQL thread resolution | `brew install gh` or `brew install glab` |
 
-## Repository Structure
+Requires Python 3.10+ for `serena_cli.py` using only the standard library.
+
+</details>
+
+<details>
+<summary>Environment variables</summary>
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `SERENA_SLOTS` | `2` | Machine-wide maximum concurrent Serena LSP processes |
+| `SERENA_SLOT_DIR` | `<tmpdir>/code-review/serena-slots` | Directory for `flock` slot locks |
+| `SERENA_BIN` | auto-discovered | Direct path to a local `serena` binary, skipping `uvx` |
+| `SERENA_UVX_BIN` | auto-discovered | Fallback `uvx` path when `serena` is not installed locally |
+| `SERENA_PACKAGE` | `git+https://github.com/oraios/serena` | Package spec for `install.sh` and `uvx` fallback |
+| `CODEHARE_BIN_DIR` | `~/.local/bin` | Target directory for `install.sh --with-deps` |
+| `OCR_BIN` / `CBM_BIN` / `SERENA_CLI` | auto-discovered | Path overrides used by `SKILL.md` |
+
+</details>
+
+<details>
+<summary>Repository layout & local verification</summary>
 
 ```text
 codehare/
-├── skills/
-│   └── code-review/
-│       ├── SKILL.md                          # 5-stage autonomous review pipeline
-│       ├── references/
-│       │   └── github-pr-templates.md        # Native GitHub PR Markdown/HTML templates & gh api recipes
-│       └── scripts/
-│           └── serena_cli.py                 # Slot-limited, leak-free on-demand Serena LSP runner
+├── skills/code-review/
+│   ├── SKILL.md                        # 5-stage autonomous review pipeline
+│   ├── references/github-pr-templates.md
+│   └── scripts/serena_cli.py           # Slot-limited on-demand Serena LSP runner
 ├── scripts/
-│   ├── install.sh                            # Cross-agent skill installer & local CLI dependency bootstrap
-│   ├── check-skill-hygiene.py                # Validates frontmatter, portability, and HTML template balance
-│   └── check-git-conventions.sh              # Enforces Conventional Commits and clean commit trailers
-├── tests/
-│   └── test_serena_cli.py                    # Mock MCP tests for batching, slots, stderr draining, and cleanup
-└── .github/
-    ├── PULL_REQUEST_TEMPLATE.md              # Evidence-based PR template
-    ├── CODEOWNERS
-    └── workflows/ci.yml                      # Cross-platform CI on Ubuntu and macOS
+│   ├── install.sh                      # Skill installer & offline CLI bootstrap
+│   ├── check-skill-hygiene.py          # Frontmatter, portability, and HTML checks
+│   └── check-git-conventions.sh        # Conventional Commits validator
+└── tests/test_serena_cli.py            # Mock MCP tests for batching, slots, stderr, cleanup
 ```
 
-## Development & Verification
+Run checks locally:
 
 ```sh
 python3 -m py_compile skills/code-review/scripts/serena_cli.py scripts/check-skill-hygiene.py tests/test_serena_cli.py
@@ -131,6 +133,8 @@ python3 scripts/check-skill-hygiene.py
 sh -n scripts/check-git-conventions.sh scripts/install.sh .githooks/commit-msg .githooks/pre-push
 ./scripts/install.sh --check
 ```
+
+</details>
 
 ## License
 
