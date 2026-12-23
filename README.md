@@ -61,13 +61,11 @@ flowchart TD
     F --> G["GitHub PR review or chat report"]
 ```
 
-- **Clean working tree.** Unchecked-out PRs, MRs, and branches unpack via `git archive` into a temporary snapshot, leaving your branch and uncommitted edits untouched.
-- **Packets instead of whole files.** `review_packet.py` gives each reviewer the language rules for its files, every changed line with its line number, and the whole functions around it. Changed tests and documents are listed by name. Other code is opened only to answer a concrete question, which keeps the context small and every request cheap.
-- **Hybrid execution.** Diffs up to ~15 files or inside one subsystem go to a single fresh reviewer. Large multi-subsystem PRs fan out across parallel area reviewers in one wave.
-- **Later rounds read only what is new.** After the first review of a PR the packet has just the files whose change is not the same as last time. A rebase or a merge of `main` does not count as new.
-- **One pass, then stop.** A review ends when every file is covered and every suspicion is confirmed or disproved. Nobody rereads the same code for a second round.
-- **Critic for serious findings.** Each `Blocker` and `Major` goes to a clean read-only critic that sees the finding and the code but not the reviewer's reasoning. Real minor findings are no longer lost to a confidence score.
-- **Nothing to index.** Code search is plain `rg`. Earlier versions required a call graph and a language server. On a 94-file PR the two saved no tokens and produced no findings of their own.
+- **Clean working tree.** Other branches and PRs unpack into a temporary snapshot, so your branch and uncommitted edits stay untouched.
+- **Packets instead of whole files.** Reviewers get the language rules, the changed lines, and the whole functions around them. They open other code only to answer a concrete question.
+- **One pass.** Up to ~15 files go to a single reviewer, larger PRs to parallel reviewers by subsystem.
+- **Short re-reviews.** Later rounds read only what is new, and a rebase does not count as new.
+- **Critic for serious findings.** A separate agent tries to disprove every `Blocker` and `Major` without seeing the reviewer's reasoning.
 
 ## GitHub PR reviews
 
