@@ -12,13 +12,13 @@
   <a href="LICENSE">MIT License</a>
 </p>
 
-CodeHare runs a multi-stage code review pipeline locally on your existing coding-agent subscription. Instead of feeding a raw `git diff` to a single prompt, it pairs deterministic language rules, a local AST call graph, an on-demand LSP bridge, and an independent falsification critic, with zero paid SaaS bots and zero idle background MCP servers.
+CodeHare runs a multi-stage code review pipeline locally on your existing coding-agent subscription. Instead of feeding a raw `git diff` to a single prompt, it combines deterministic language rules, ready packets of changed functions, parallel reviewers, and an independent critic for serious findings, with zero paid SaaS bots and zero background processes.
 
 It ships with `disable-model-invocation: true`, so it runs only when you explicitly invoke `/code-review`, and inherits whatever model and reasoning effort your agent is configured to use.
 
 ## Install
 
-Clone the repository and install both the skill and all three offline CLI engines in one command:
+Clone the repository and install the skill together with `ocr`, the only engine it needs:
 
 ```sh
 git clone https://github.com/aerosstube/codehare.git
@@ -26,7 +26,7 @@ cd codehare
 ./scripts/install.sh --agent claude --with-deps
 ```
 
-`--with-deps` verifies SHA-256 checksums and installs only missing binaries into `~/.local/bin`: standalone `ocr`, standalone `codebase-memory-mcp`, and local `serena` via `uv tool install`. After setup, every analysis engine runs completely offline with zero runtime requests to GitHub or PyPI.
+`--with-deps` downloads the standalone `ocr` binary into `~/.local/bin` if it is missing and verifies its SHA-256 checksum. After setup, file selection, rules, and packets run completely offline.
 
 Supported `--agent` targets are `claude`, `cursor`, `codex`, `gemini`, `opencode`, and `all`, or pass `--dest /custom/path`. Verify your setup anytime with `./scripts/install.sh --check`.
 
@@ -55,19 +55,19 @@ Add a `REVIEW.md` at your project root for domain checklists and invariants. Cod
 flowchart TD
     A["Target: PR, MR, branch, or diff"] --> B["Read-only git archive snapshot"]
     B --> C["ocr: file filter + 71 rules"]
-    B --> D["codebase-memory: AST call graph"]
-    B --> E["serena_cli.py: slot-limited LSP"]
-    C --> F["Hybrid review: single pass or parallel wave"]
-    D --> F
-    E --> F
-    F --> G["Independent critic: falsification, score >= 80"]
-    G --> H["GitHub PR review or chat report"]
+    C --> D["Packet: rules + changed lines + whole functions"]
+    D --> E["One-pass review: single or parallel wave"]
+    E --> F["Critic: Blocker and Major findings"]
+    F --> G["GitHub PR review or chat report"]
 ```
 
 - **Clean working tree.** Unchecked-out PRs, MRs, and branches unpack via `git archive` into a temporary snapshot, leaving your branch and uncommitted edits untouched.
-- **Zero idle RAM.** `codebase-memory-mcp cli` answers per query and `serena_cli.py` launches LSPs only for the duration of a `batch` call, capped at `--slots 2` machine-wide with full process-group teardown on exit.
-- **Hybrid execution.** Diffs up to ~15 files or inside one subsystem run in a single pass. Large multi-subsystem PRs fan out across parallel area reviewers in one wave.
-- **Falsification-first critic.** On 5+ files or 3+ findings, a clean read-only critic sees only the raw diff, candidate list, and graph/LSP tools without the reviewer's reasoning trace, dropping anything below 80 confidence or already enforced by linters.
+- **Packets instead of whole files.** `review_packet.py` gives each reviewer the language rules for its files, every changed line with its line number, and the whole functions around it. Changed tests and documents are listed by name. Other code is opened only to answer a concrete question, which keeps the context small and every request cheap.
+- **Hybrid execution.** Diffs up to ~15 files or inside one subsystem go to a single fresh reviewer. Large multi-subsystem PRs fan out across parallel area reviewers in one wave.
+- **Later rounds read only what is new.** After the first review of a PR the packet has just the files whose change is not the same as last time. A rebase or a merge of `main` does not count as new.
+- **One pass, then stop.** A review ends when every file is covered and every suspicion is confirmed or disproved. Nobody rereads the same code for a second round.
+- **Critic for serious findings.** Each `Blocker` and `Major` goes to a clean read-only critic that sees the finding and the code but not the reviewer's reasoning. Real minor findings are no longer lost to a confidence score.
+- **Nothing to index.** Code search is plain `rg`. Earlier versions required a call graph and a language server. On a 94-file PR the two saved no tokens and produced no findings of their own.
 
 ## GitHub PR reviews
 
@@ -85,11 +85,10 @@ Reviews publish directly under your own GitHub account via `gh api` using pure n
 | Tool | Role | Manual install |
 | :--- | :--- | :--- |
 | [OpenCodeReview / `ocr`](https://github.com/alibaba/open-code-review) | Standalone Go binary with deterministic diff filtering and 71 built-in language rules | `./scripts/install.sh --deps-only` or `npm i -g @alibaba-group/open-code-review` |
-| [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) | Fast local AST & call-graph indexer across 60+ languages | `./scripts/install.sh --deps-only` |
-| [Serena](https://github.com/oraios/serena) via [uv](https://docs.astral.sh/uv/) | On-demand LSP bridge driven by `serena_cli.py` | `uv tool install --from git+https://github.com/oraios/serena serena-agent` |
+| [ripgrep / `rg`](https://github.com/BurntSushi/ripgrep) | Code search, `grep` is the fallback | `brew install ripgrep` |
 | [GitHub CLI / `gh`](https://cli.github.com/) & [GitLab CLI / `glab`](https://gitlab.com/gitlab-org/cli) | PR/MR metadata, inline reviews, and GraphQL thread resolution | `brew install gh` or `brew install glab` |
 
-Requires Python 3.10+ for `serena_cli.py` using only the standard library.
+Requires `git` and Python 3.9+ for `review_packet.py`, which uses only the standard library.
 
 </details>
 
@@ -98,13 +97,8 @@ Requires Python 3.10+ for `serena_cli.py` using only the standard library.
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `SERENA_SLOTS` | `2` | Machine-wide maximum concurrent Serena LSP processes |
-| `SERENA_SLOT_DIR` | `<tmpdir>/code-review/serena-slots` | Directory for `flock` slot locks |
-| `SERENA_BIN` | auto-discovered | Direct path to a local `serena` binary, skipping `uvx` |
-| `SERENA_UVX_BIN` | auto-discovered | Fallback `uvx` path when `serena` is not installed locally |
-| `SERENA_PACKAGE` | `git+https://github.com/oraios/serena` | Package spec for `install.sh` and `uvx` fallback |
 | `CODEHARE_BIN_DIR` | `~/.local/bin` | Target directory for `install.sh --with-deps` |
-| `OCR_BIN` / `CBM_BIN` / `SERENA_CLI` | auto-discovered | Path overrides used by `SKILL.md` |
+| `OCR_BIN` | auto-discovered | Path to `ocr` used by `SKILL.md` |
 
 </details>
 
@@ -116,18 +110,18 @@ codehare/
 ├── skills/code-review/
 │   ├── SKILL.md                        # 5-stage autonomous review pipeline
 │   ├── references/github-pr-templates.md
-│   └── scripts/serena_cli.py           # Slot-limited on-demand Serena LSP runner
+│   └── scripts/review_packet.py        # Changed lines + whole functions, split into readable parts
 ├── scripts/
 │   ├── install.sh                      # Skill installer & offline CLI bootstrap
 │   ├── check-skill-hygiene.py          # Frontmatter, portability, and HTML checks
 │   └── check-git-conventions.sh        # Conventional Commits validator
-└── tests/test_serena_cli.py            # Mock MCP tests for batching, slots, stderr, cleanup
+└── tests/test_review_packet.py         # Packet tests on throwaway git repositories
 ```
 
 Run checks locally:
 
 ```sh
-python3 -m py_compile skills/code-review/scripts/serena_cli.py scripts/check-skill-hygiene.py tests/test_serena_cli.py
+python3 -m py_compile skills/code-review/scripts/review_packet.py scripts/check-skill-hygiene.py tests/test_review_packet.py
 python3 -m unittest discover -s tests -v
 python3 scripts/check-skill-hygiene.py
 sh -n scripts/check-git-conventions.sh scripts/install.sh .githooks/commit-msg .githooks/pre-push

@@ -21,7 +21,7 @@ Use lowercase `<type>/<short-kebab-description>`:
 
 ```text
 feat/gitlab-thread-resolution
-fix/serena-slot-timeout
+fix/packet-line-numbers
 docs/codex-install-guide
 ```
 
@@ -35,7 +35,7 @@ Every commit message and PR title follows [Conventional Commits v1.0.0](https://
 <type>(<optional-scope>): <imperative lowercase description>
 ```
 
-Suggested scopes: `skill`, `templates`, `serena`, `installer`, `tests`, `ci`, `docs`.
+Suggested scopes: `skill`, `templates`, `packet`, `installer`, `tests`, `ci`, `docs`.
 
 Prefer small, logical commits (one per cohesive change) rather than a single giant commit.
 
