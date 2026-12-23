@@ -257,9 +257,9 @@ Minor:
 - **Repository**: [<owner>/<repo>](<https://github.com/<owner>/<repo>>)
 - **Branch**: [<headRefName>](<https://github.com/<owner>/<repo>/tree/<headRefName>>)
 - **Commit**: [<sha7>](<https://github.com/<owner>/<repo>/commit/<full_sha>>)
-- **Scope**: Full PR diff (or Incremental)
+- **Scope**: Full PR diff (or Incremental since <last_sha7>)
 - **Rules**: `REVIEW.md` + `ocr`
-- **Analysis**: `codebase-memory` (call graph) + `serena` (LSP)
+- **Analysis**: changed functions in full + code search
 
 </dd>
 </dl>
@@ -315,7 +315,7 @@ If a follow-up pass finds zero new inline issues, keep only `## Review comments`
 
 **One-line imperative title of the finding.**
 
-<1-2 short paragraphs: concrete failure scenario with exact symbols, `file:line` references, and the graph/LSP query used to verify it.>
+<1-2 short paragraphs: concrete failure scenario with exact symbols, `file:line` references, and the code that proves it.>
 
 <1 short sentence describing the concrete fix.>
 
@@ -365,7 +365,7 @@ Suggested categories: `Functional Correctness`, `Security`, `Memory & FFI Safety
 
 ## 4. Re-Review Verification, Developer Replies, and Thread Resolution
 
-On any re-review or follow-up pass, fetch all unresolved (`isResolved == false`) `reviewThreads` along with their replies (`comments(first: 20)`). Never accept a reply at face value: verify each open thread against the fresh `HEAD_SHA` via `codebase-memory`, `serena`, and source inspection, then pick one of three outcomes.
+On any re-review or follow-up pass, fetch all unresolved (`isResolved == false`) `reviewThreads` along with their replies (`comments(first: 20)`). Never accept a reply at face value: verify each open thread against the fresh `HEAD_SHA` by searching and reading the source, then pick one of three outcomes.
 
 ### Case A — Fixed (Reply and Mark `Resolved`)
 
@@ -377,7 +377,7 @@ On any re-review or follow-up pass, fetch all unresolved (`isResolved == false`)
 <br>
 
 Checks run on `<head_sha7>`:
-- `<command / codebase-memory or serena query / test>` -> `<concise result>`
+- `<command / inspected files and lines / test>` -> `<concise result>`
 
 </dd>
 </dl>
@@ -400,7 +400,7 @@ Resolve the thread via GraphQL `resolveReviewThread`. If the root inline comment
 <br>
 
 Checks run on `<head_sha7>`:
-- `<graph / LSP query / inspected files and lines>` -> `<verified invariant>`
+- `<command / inspected files and lines>` -> `<verified invariant>`
 
 </dd>
 </dl>
@@ -517,4 +517,4 @@ mutation($threadId: ID!) {
 Verify your generated JSON and Markdown before posting:
 - Zero SaaS branding, external SVG/image URLs, AI attribution lines (`Co-Authored-By`, `Generated with`), model names, or robot emojis (`\U0001F916`).
 - Every `path`, `start_line`, and `line` falls inside a real diff hunk of `HEAD_SHA` (`start_line < line` for ranges; omit `start_line`/`start_side` for single-line comments).
-- Every `file:line` citation in comment bodies matches `git show "$HEAD_SHA:<path>"`.
+- Every `file:line` citation in comment bodies matches `git show "${HEAD_SHA}:<path>"`.

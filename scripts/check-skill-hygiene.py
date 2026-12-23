@@ -9,7 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKILL_DIR = ROOT / "skills" / "code-review"
 SKILL_MD = SKILL_DIR / "SKILL.md"
 TEMPLATES_MD = SKILL_DIR / "references" / "github-pr-templates.md"
-SERENA_CLI = SKILL_DIR / "scripts" / "serena_cli.py"
+REVIEW_PACKET = SKILL_DIR / "scripts" / "review_packet.py"
 
 PERSONAL_PATH_RE = re.compile(r"(?:/Users/[A-Za-z0-9._-]+|/home/[A-Za-z0-9._-]+)")
 BANNED_TEMPLATE_RE = re.compile(
@@ -20,6 +20,7 @@ HARDCODED_MODEL_RE = re.compile(
     r"\b(?:gemini-4-neon|gemini-helium|claude-opus|gpt-5|antigravity|sa-yanin|bingo-boom|sporthub|mirix-software)\b",
     re.IGNORECASE,
 )
+ZSH_MODIFIER_RE = re.compile(r"\$[A-Za-z_]\w*:[A-Za-z<]")  # zsh takes the `:c` of `$REV:crates/a.rs` for a modifier, even inside quotes
 
 
 def check_frontmatter(errors: list[str]) -> None:
@@ -39,13 +40,15 @@ def check_frontmatter(errors: list[str]) -> None:
 
 
 def check_portability(errors: list[str]) -> None:
-    for path in [SKILL_MD, TEMPLATES_MD, SERENA_CLI]:
+    for path in [SKILL_MD, TEMPLATES_MD, REVIEW_PACKET]:
         text = path.read_text(encoding="utf-8")
         rel = path.relative_to(ROOT)
         for hit in PERSONAL_PATH_RE.findall(text):
             errors.append(f"{rel}: hardcoded personal path '{hit}'")
         for hit in HARDCODED_MODEL_RE.findall(text):
             errors.append(f"{rel}: hardcoded model/private reference '{hit}'")
+        for hit in ZSH_MODIFIER_RE.findall(text):
+            errors.append(f"{rel}: '{hit}' breaks in zsh, put the name into braces")
         if "\U0001F916" in text:
             errors.append(f"{rel}: contains disallowed robot emoji")
 
