@@ -15,8 +15,6 @@ FORCE_DEPS=0
 CHECK_ONLY=0
 
 OCR_REPO="alibaba/open-code-review"
-CBM_REPO="DeusData/codebase-memory-mcp"
-SERENA_SOURCE="${SERENA_PACKAGE:-git+https://github.com/oraios/serena}"
 
 usage() {
   cat <<'EOF'
@@ -27,9 +25,9 @@ Options:
   --dest <dir>     Install directly into a custom skills parent directory (creates <dir>/code-review)
   --symlink        Create a symlink to this checkout (default)
   --copy           Copy skill files instead of creating a symlink
-  --with-deps      Also install missing local CLI dependencies (ocr, codebase-memory-mcp, serena)
-  --deps-only      Install local CLI dependencies without modifying skill directories
-  --force-deps     Re-install ocr, codebase-memory-mcp, and serena even if already present
+  --with-deps      Also install the local CLI dependency (ocr) if it is missing
+  --deps-only      Install the local CLI dependency without modifying skill directories
+  --force-deps     Re-install ocr even if already present
   --check          Check installed local dependencies and exit
   -h, --help       Show this help message
 EOF
@@ -154,7 +152,7 @@ find_bin() {
 check_deps() {
   missing=0
   printf 'CodeHare local dependency status:\n'
-  for tool in ocr codebase-memory-mcp serena python3; do
+  for tool in ocr git python3; do
     if path="$(find_bin "$tool")"; then
       printf '  [ok]      %-20s %s\n' "$tool" "$path"
     else
@@ -162,17 +160,13 @@ check_deps() {
       missing=1
     fi
   done
-  for tool in uv gh glab; do
+  for tool in rg gh glab; do
     if path="$(find_bin "$tool")"; then
       printf '  [ok]      %-20s %s\n' "$tool" "$path"
     else
       printf '  [opt]     %-20s not found\n' "$tool"
     fi
   done
-  if ! find_bin serena >/dev/null 2>&1 && find_bin uvx >/dev/null 2>&1; then
-    printf '\nNote: `serena` is not installed locally; serena_cli.py will fall back to `uvx` and query GitHub on each run.\n'
-    printf 'Run `./scripts/install.sh --deps-only` or `uv tool install --from %s serena-agent` for 100%% offline runs.\n' "$SERENA_SOURCE"
-  fi
   return "$missing"
 }
 
@@ -196,54 +190,6 @@ install_ocr() {
   rm -rf "$tmp"
   trap - EXIT
   printf 'Installed ocr -> %s/ocr\n' "$BIN_DIR"
-}
-
-install_cbm() {
-  if [ "$FORCE_DEPS" -eq 0 ] && existing="$(find_bin codebase-memory-mcp)"; then
-    printf 'codebase-memory-mcp already installed: %s\n' "$existing"
-    return 0
-  fi
-  platform="$(detect_platform)"
-  asset="codebase-memory-mcp-${platform}.tar.gz"
-  base_url="https://github.com/${CBM_REPO}/releases/latest/download"
-  tmp="$(mktemp -d)"
-  trap 'rm -rf "$tmp"' EXIT
-  printf 'Downloading %s...\n' "$asset"
-  curl -fsSL "$base_url/checksums.txt" -o "$tmp/checksums.txt"
-  curl -fsSL "$base_url/$asset" -o "$tmp/$asset"
-  verify_checksum "$tmp/checksums.txt" "$asset" "$tmp/$asset"
-  mkdir -p "$tmp/extract" "$BIN_DIR"
-  tar -xzf "$tmp/$asset" -C "$tmp/extract"
-  bin_path="$(find "$tmp/extract" -type f -name codebase-memory-mcp | head -n 1)"
-  if [ -z "$bin_path" ]; then
-    printf 'Binary codebase-memory-mcp not found inside %s\n' "$asset" >&2
-    return 1
-  fi
-  chmod +x "$bin_path"
-  mv "$bin_path" "$BIN_DIR/codebase-memory-mcp"
-  rm -rf "$tmp"
-  trap - EXIT
-  printf 'Installed codebase-memory-mcp -> %s/codebase-memory-mcp\n' "$BIN_DIR"
-}
-
-install_serena() {
-  if [ "$FORCE_DEPS" -eq 0 ] && existing="$(find_bin serena)"; then
-    printf 'serena already installed: %s\n' "$existing"
-    return 0
-  fi
-  uv_bin="$(find_bin uv || true)"
-  if [ -z "$uv_bin" ]; then
-    printf 'Installing uv is required before installing serena locally.\n' >&2
-    printf 'Run: curl -LsSf https://astral.sh/uv/install.sh | sh\n' >&2
-    return 1
-  fi
-  printf 'Installing serena locally via uv tool install...\n'
-  if [ "$FORCE_DEPS" -eq 1 ]; then
-    "$uv_bin" tool install --force --from "$SERENA_SOURCE" serena-agent
-  else
-    "$uv_bin" tool install --from "$SERENA_SOURCE" serena-agent
-  fi
-  printf 'Installed serena locally (offline after install)\n'
 }
 
 install_to() {
@@ -275,8 +221,6 @@ fi
 
 if [ "$WITH_DEPS" -eq 1 ]; then
   install_ocr
-  install_cbm
-  install_serena
 fi
 
 if [ "$DEPS_ONLY" -eq 1 ]; then
